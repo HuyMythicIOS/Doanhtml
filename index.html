@@ -1,0 +1,763 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Cửa Hàng Sách Số - Digital Bookstore Catalog</title>
+    <!-- Tải Tailwind CSS CDN -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&display=swap" rel="stylesheet">
+    <style>
+        /* Thiết lập font Inter */
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #f7f7f7;
+            color: #1e293b; /* Slate-800 */
+        }
+        /* Custom scrollbar cho slider ngang */
+        .horizontal-scroll-snap {
+            scroll-snap-type: x mandatory;
+            -webkit-overflow-scrolling: touch;
+        }
+        .horizontal-scroll-snap > * {
+            scroll-snap-align: start;
+            flex-shrink: 0;
+            width: 300px; /* Kích thước cố định cho mỗi item */
+        }
+        @media (min-width: 1024px) {
+            .horizontal-scroll-snap > * {
+                width: 28%; /* 3 item/row trên desktop */
+            }
+        }
+        /* Style cho nút Admin */
+        .admin-btn {
+            transition: all 0.2s;
+            box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1), 0 2px 4px -2px rgba(0, 0, 0, 0.1);
+        }
+        .admin-btn:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.1), 0 4px 6px -4px rgba(0, 0, 0, 0.1);
+        }
+        .tab-active {
+             border-bottom: 3px solid #ef4444; /* Red-500 */
+        }
+    </style>
+    <script>
+        // --- CẤU TRÚC DỮ LIỆU VÀ QUẢN LÝ TÌNH TRẠNG (STATE MANAGEMENT) ---
+
+        // Dữ liệu sách mặc định
+        const defaultBooks = [
+            { id: 1, title: 'Bí Mật Của Nước', author: 'Tiểu Vũ', genre: 'Khoa học', description: 'Khám phá sự thật đáng kinh ngạc về hành trình và vai trò của nước trong vũ trụ.', rating: 4.5, ratingCount: 120, isNew: true, isFeatured: false, cover: 'https://placehold.co/150x220/8b5cf6/ffffff?text=B%C3%AD+M%E1%BA%ADt+1' },
+            { id: 2, title: 'Hành Trình Sao Băng', author: 'Nguyễn Văn An', genre: 'Viễn tưởng', description: 'Câu chuyện về chuyến đi xuyên ngân hà tìm kiếm nền văn minh cổ đại.', rating: 4.8, ratingCount: 250, isNew: true, isFeatured: true, cover: 'https://placehold.co/150x220/10b981/ffffff?text=Sao+B%C4%83ng' },
+            { id: 3, title: 'Kỹ Năng Sống Tối Giản', author: 'Trần Thị Bình', genre: 'Phát triển bản thân', description: 'Những phương pháp đơn giản để tối ưu hóa cuộc sống và công việc hàng ngày.', rating: 4.2, ratingCount: 85, isNew: false, isFeatured: true, cover: 'https://placehold.co/150x220/f97316/ffffff?text=T%E1%BB%91i+Gi%E1%BA%A3n' },
+            { id: 4, title: 'Lịch Sử Việt Nam Qua Tranh', author: 'Sử gia Đại Việt', genre: 'Lịch sử', description: 'Tái hiện các cột mốc lịch sử quan trọng bằng nghệ thuật minh họa.', rating: 4.6, ratingCount: 180, isNew: false, isFeatured: false, cover: 'https://placehold.co/150x220/3b82f6/ffffff?text=L%E1%BB%8Bch+S%E1%BB%AD+VN' },
+            { id: 5, title: 'Nghệ Thuật Của Tư Duy', author: 'Lê Hoàng', genre: 'Triết học', description: 'Phân tích sâu sắc về cách thức tư duy ảnh hưởng đến thành công và hạnh phúc.', rating: 4.9, ratingCount: 300, isNew: true, isFeatured: true, cover: 'https://placehold.co/150x220/ec4899/ffffff?text=T%C6%B0+Duy' },
+            { id: 6, title: 'Thế Giới Côn Trùng', author: 'Hồng Ân', genre: 'Khoa học', description: 'Một cuốn bách khoa toàn thư đầy đủ về các loài côn trùng trên hành tinh.', rating: 4.0, ratingCount: 60, isNew: true, isFeatured: false, cover: 'https://placehold.co/150x220/06b6d4/ffffff?text=C%C3%B4n+Tr%C3%B9ng' },
+        ];
+
+        let books = [];
+        let nextBookId = 1;
+        let isEditing = false;
+        let currentEditBookId = null;
+
+        // Trạng thái admin (Giả lập đăng nhập)
+        let isAdminMode = false;
+        
+        // Trạng thái hiển thị (MỚI)
+        let currentView = 'home'; // 'home', 'catalog', 'reviews'
+
+        // Lưu trữ các cuốn sách mà người dùng đã đánh giá (để đảm bảo đánh giá 1 lần/sách)
+        let ratedBooks = JSON.parse(localStorage.getItem('ratedBooks')) || {};
+
+        // --- HÀM KHỞI TẠO VÀ TẢI DỮ LIỆU ---
+
+        function loadBooks() {
+            const storedBooks = localStorage.getItem('booksCatalog');
+            if (storedBooks) {
+                books = JSON.parse(storedBooks);
+                // Tìm ID lớn nhất để tránh trùng lặp khi thêm mới
+                nextBookId = books.length > 0 ? Math.max(...books.map(b => b.id)) + 1 : 1;
+            } else {
+                books = defaultBooks;
+                nextBookId = defaultBooks.length + 1;
+                saveBooks();
+            }
+        }
+
+        function saveBooks() {
+            localStorage.setItem('booksCatalog', JSON.stringify(books));
+        }
+
+        function saveRatedBooks() {
+            localStorage.setItem('ratedBooks', JSON.stringify(ratedBooks));
+        }
+
+        // --- HÀM HIỂN THỊ (RENDER) ---
+
+        // Hàm tạo HTML cho 1 ngôi sao
+        function getStar(filled) {
+            return `<svg class="w-4 h-4 ${filled ? 'text-yellow-500' : 'text-gray-300'}" fill="currentColor" viewBox="0 0 20 20" xmlns="http://www.w3.org/2000/svg"><path d="M9.049 2.927c.3-.921 1.603-.921 1.902 0l1.07 3.292a1 1 0 00.95.69h3.462c.969 0 1.371 1.24.588 1.81l-2.8 2.034a1 1 0 00-.364 1.118l1.07 3.292c.3.921-.755 1.688-1.54 1.118l-2.8-2.034a1 1 0 00-1.175 0l-2.8 2.034c-.784.57-1.838-.197-1.539-1.118l1.07-3.292a1 1 0 00-.364-1.118L2.98 8.72c-.783-.57-.38-1.81.588-1.81h3.461a1 1 0 00.951-.69l1.07-3.292z" /></svg>`;
+        }
+
+        // Hàm tạo HTML cho Rating
+        function renderRating(rating) {
+            const fullStars = Math.floor(rating);
+            const halfStar = rating % 1 !== 0;
+            let starsHtml = '';
+            for (let i = 0; i < 5; i++) {
+                if (i < fullStars) {
+                    starsHtml += getStar(true);
+                } else if (i === fullStars && halfStar) {
+                    starsHtml += `<svg class="w-4 h-4 text-yellow-500" fill="currentColor" viewBox="0 0 20 20" xmlns="http://www.w3.org/2000/svg"><path d="M10 2.927c.3-.921 1.603-.921 1.902 0l1.07 3.292a1 1 0 00.95.69h3.462c.969 0 1.371 1.24.588 1.81l-2.8 2.034a1 1 0 00-.364 1.118l1.07 3.292c.3.921-.755 1.688-1.54 1.118l-2.8-2.034a1 1 0 00-1.175 0l-2.8 2.034c-.784.57-1.838-.197-1.539-1.118l1.07-3.292a1 1 0 00-.364-1.118L2.98 8.72c-.783-.57-.38-1.81.588-1.81h3.461a1 1 0 00.951-.69l1.07-3.292z" /><mask id="half"><rect x="0" y="0" width="10" height="20" fill="white" /><rect x="10" y="0" width="10" height="20" fill="black" /></mask><path d="M9.049 2.927c.3-.921 1.603-.921 1.902 0l1.07 3.292a1 1 0 00.95.69h3.462c.969 0 1.371 1.24.588 1.81l-2.8 2.034a1 1 0 00-.364 1.118l1.07 3.292c.3.921-.755 1.688-1.54 1.118l-2.8-2.034a1 1 0 00-1.175 0l-2.8 2.034c-.784.57-1.838-.197-1.539-1.118l1.07-3.292a1 1 0 00-.364-1.118L2.98 8.72c-.783-.57-.38-1.81.588-1.81h3.461a1 1 0 00.951-.69l1.07-3.292z" mask="url(#half)"/></svg>`;
+                } else {
+                    starsHtml += getStar(false);
+                }
+            }
+            return `<div class="flex items-center space-x-0.5">${starsHtml} <span class="text-xs text-gray-500 ml-1">(${rating.toFixed(1)})</span></div>`;
+        }
+
+        // Hàm tạo HTML cho 1 cuốn sách (Book Card)
+        function renderBookCard(book, showDescription = false) {
+            const isRated = ratedBooks[book.id];
+            
+            // Hàm này được gọi khi người dùng nhấp vào "Đánh giá"
+            const ratingButtons = Array.from({ length: 5 }, (_, i) => i + 1)
+                .map(star => `<button onclick="handleRating(${book.id}, ${star})" class="text-xl leading-none px-1 text-gray-400 hover:text-yellow-500 transition">${getStar(true)}</button>`)
+                .join('');
+
+            return `
+                <div class="book-card bg-white p-4 rounded-xl shadow-lg hover:shadow-xl transition-shadow duration-300 transform hover:-translate-y-1 flex flex-col h-full">
+                    <div class="flex-shrink-0 flex justify-center mb-4">
+                         <img src="${book.cover}" alt="Bìa sách ${book.title}" class="w-32 h-48 object-cover rounded-lg shadow-md">
+                    </div>
+                    <div class="flex-grow">
+                        <div class="flex justify-between items-start mb-2">
+                            <h3 class="text-lg font-bold text-red-600">${book.title}</h3>
+                            <div class="flex space-x-1">
+                                ${book.isNew ? '<span class="px-2 py-0.5 text-xs font-semibold rounded-full bg-blue-100 text-blue-600">Mới</span>' : ''}
+                                ${book.isFeatured ? '<span class="px-2 py-0.5 text-xs font-semibold rounded-full bg-red-100 text-red-600">Nổi bật</span>' : ''}
+                            </div>
+                        </div>
+                        <p class="text-sm text-gray-700 mb-1">Tác giả: <span class="font-medium">${book.author}</span></p>
+                        <p class="text-xs text-gray-500 mb-2">Thể loại: ${book.genre}</p>
+                        ${renderRating(book.rating)}
+                        <p class="text-xs text-gray-500 mt-1">Lượt đánh giá: ${book.ratingCount}</p>
+                        ${showDescription ? `<p class="text-sm mt-3 text-gray-600 line-clamp-3">${book.description}</p>` : ''}
+                    </div>
+                    
+                    <div class="mt-4 pt-4 border-t border-gray-100">
+                        ${isRated ? 
+                            `<p class="text-sm text-center text-green-600 font-medium">Đã gửi đánh giá!</p>` : 
+                            `<div class="flex justify-center items-center space-x-1">
+                                <span class="text-sm font-medium text-gray-600">Đánh giá của bạn:</span>
+                                ${Array.from({ length: 5 }, (_, i) => i + 1)
+                                    .map(star => `<button title="${star} sao" onclick="handleRating(${book.id}, ${star})" class="text-xl leading-none text-gray-400 hover:text-yellow-500 transition">★</button>`)
+                                    .join('')}
+                            </div>`
+                        }
+                    </div>
+                </div>
+            `;
+        }
+        
+        // Render sách mới về (Slider ngang)
+        function renderNewArrivals() {
+            const newBooks = books.filter(b => b.isNew);
+            const container = document.getElementById('new-arrivals-slider');
+            
+            if (!container) return; // Bảo vệ
+            
+            container.innerHTML = newBooks.map(book => `
+                <div class="p-4 mr-4 lg:p-6 lg:mr-6 bg-white rounded-xl shadow-lg flex flex-col items-center">
+                    <img src="${book.cover}" alt="Bìa sách ${book.title}" class="w-24 h-36 object-cover rounded-lg shadow-md mb-3">
+                    <h4 class="font-semibold text-sm text-center text-red-600 truncate w-full">${book.title}</h4>
+                    <p class="text-xs text-gray-500 text-center">${book.author}</p>
+                    ${renderRating(book.rating)}
+                </div>
+            `).join('');
+        }
+
+        // Render toàn bộ Danh mục sách
+        function renderCatalog() {
+            const container = document.getElementById('catalog-list');
+            // Kiểm tra xem các phần tử tìm kiếm/lọc có tồn tại không trước khi truy cập value
+            const searchInputEl = document.getElementById('search-input');
+            const genreFilterEl = document.getElementById('genre-filter');
+            
+            if (!searchInputEl || !genreFilterEl || !container) return;
+
+            const searchInput = searchInputEl.value.toLowerCase();
+            const genreFilter = genreFilterEl.value;
+
+            // 1. Lọc và Tìm kiếm
+            let filteredBooks = books.filter(book => {
+                const matchesSearch = book.title.toLowerCase().includes(searchInput) || book.author.toLowerCase().includes(searchInput);
+                const matchesGenre = genreFilter === '' || book.genre === genreFilter;
+                return matchesSearch && matchesGenre;
+            });
+            
+            // 2. Sắp xếp (theo rating giảm dần)
+            filteredBooks.sort((a, b) => b.rating - a.rating);
+
+            if (filteredBooks.length === 0) {
+                container.innerHTML = '<p class="col-span-full text-center text-gray-500 mt-10">Không tìm thấy cuốn sách nào phù hợp.</p>';
+                return;
+            }
+
+            // 3. Render
+            container.innerHTML = filteredBooks.map(book => renderBookCard(book, true)).join('');
+            
+            // Cập nhật bộ lọc thể loại (đảm bảo nó chứa tất cả các thể loại hiện có)
+            updateGenreFilterOptions();
+        }
+        
+        // Cập nhật các tùy chọn của bộ lọc Thể loại
+        function updateGenreFilterOptions() {
+            const genreFilter = document.getElementById('genre-filter');
+            if (!genreFilter) return;
+
+            const currentGenres = [...new Set(books.map(b => b.genre))].sort();
+            const selectedValue = genreFilter.value;
+            
+            // Xóa các tùy chọn cũ (giữ lại tùy chọn "Tất cả")
+            genreFilter.innerHTML = '<option value="">Tất cả Thể loại</option>';
+            
+            currentGenres.forEach(genre => {
+                const option = document.createElement('option');
+                option.value = genre;
+                option.textContent = genre;
+                if (genre === selectedValue) {
+                    option.selected = true;
+                }
+                genreFilter.appendChild(option);
+            });
+        }
+
+        // --- HÀM ADMIN (EDITOR) ---
+
+        // Hiển thị danh sách sách trong Admin Panel
+        function renderAdminList() {
+            const container = document.getElementById('admin-book-list');
+            if (!container) return; // Bảo vệ
+            
+            const listHtml = books.map(book => `
+                <tr class="border-b hover:bg-gray-50 transition">
+                    <td class="px-4 py-2 text-sm font-medium text-gray-900">${book.id}</td>
+                    <td class="px-4 py-2 font-medium text-red-600">${book.title}</td>
+                    <td class="px-4 py-2">${book.author}</td>
+                    <td class="px-4 py-2">
+                        <button onclick="toggleTag(${book.id}, 'isNew')" class="px-2 py-1 text-xs font-semibold rounded ${book.isNew ? 'bg-blue-500 text-white' : 'bg-gray-200 text-gray-700'} transition hover:opacity-80">
+                            Mới
+                        </button>
+                        <button onclick="toggleTag(${book.id}, 'isFeatured')" class="px-2 py-1 text-xs font-semibold rounded ${book.isFeatured ? 'bg-red-500 text-white' : 'bg-gray-200 text-gray-700'} ml-1 transition hover:opacity-80">
+                            Nổi bật
+                        </button>
+                    </td>
+                    <td class="px-4 py-2 flex space-x-2">
+                        <button onclick="editBook(${book.id})" class="text-indigo-600 hover:text-indigo-900 font-medium">Sửa</button>
+                        <button onclick="deleteBook(${book.id})" class="text-red-600 hover:text-red-900 font-medium">Xóa</button>
+                    </td>
+                </tr>
+            `).join('');
+
+            container.innerHTML = listHtml;
+        }
+
+        // Hàm thêm/cập nhật sách
+        function saveBook() {
+            const title = document.getElementById('book-title').value;
+            const author = document.getElementById('book-author').value;
+            const genre = document.getElementById('book-genre').value;
+            const description = document.getElementById('book-description').value;
+            const cover = document.getElementById('book-cover').value || `https://placehold.co/150x220/334155/ffffff?text=B%C3%ACa+s%C3%A1ch+M%E1%BB%9Bi`;
+            
+            if (!title || !author || !genre || !description) {
+                // Sử dụng message box thay cho alert
+                console.error('Lỗi: Vui lòng điền đủ các trường (Trừ ảnh bìa)');
+                return;
+            }
+
+            if (isEditing) {
+                // Cập nhật sách
+                const bookIndex = books.findIndex(b => b.id === currentEditBookId);
+                if (bookIndex !== -1) {
+                    books[bookIndex] = {
+                        ...books[bookIndex],
+                        title,
+                        author,
+                        genre,
+                        description,
+                        cover: cover,
+                    };
+                    console.log(`Sách "${title}" đã được cập nhật!`);
+                }
+            } else {
+                // Thêm sách mới
+                const newBook = {
+                    id: nextBookId++,
+                    title,
+                    author,
+                    genre,
+                    description,
+                    cover: cover,
+                    rating: 0,
+                    ratingCount: 0,
+                    isNew: true,
+                    isFeatured: false,
+                };
+                books.push(newBook);
+                console.log(`Sách "${title}" đã được thêm mới!`);
+            }
+
+            saveBooks();
+            resetAdminForm();
+            refreshAllUI();
+        }
+
+        // Tải dữ liệu sách vào form để chỉnh sửa
+        function editBook(id) {
+            const book = books.find(b => b.id === id);
+            if (!book) return;
+
+            isEditing = true;
+            currentEditBookId = id;
+
+            document.getElementById('book-title').value = book.title;
+            document.getElementById('book-author').value = book.author;
+            document.getElementById('book-genre').value = book.genre;
+            document.getElementById('book-description').value = book.description;
+            document.getElementById('book-cover').value = book.cover;
+            document.getElementById('admin-form-title').textContent = 'Chỉnh Sửa Sách';
+            document.getElementById('save-book-btn').textContent = 'Lưu Thay Đổi';
+            document.getElementById('cancel-edit-btn').classList.remove('hidden');
+            
+            // Cuộn lên đầu form
+            document.getElementById('admin-panel').scrollIntoView({ behavior: 'smooth' });
+            showAdminTab('form'); // Đảm bảo tab form được hiển thị
+        }
+
+        // Reset Form Admin
+        function resetAdminForm() {
+            isEditing = false;
+            currentEditBookId = null;
+            document.getElementById('admin-form').reset();
+            document.getElementById('admin-form-title').textContent = 'Thêm Sách Mới';
+            document.getElementById('save-book-btn').textContent = 'Thêm Sách';
+            document.getElementById('cancel-edit-btn').classList.add('hidden');
+        }
+
+        // Xóa sách
+        function deleteBook(id) {
+            // Thay thế confirm() bằng message box hoặc modal, ở đây dùng console.log đơn giản
+            if (window.confirm('Bạn có chắc chắn muốn xóa cuốn sách này?')) { 
+                books = books.filter(b => b.id !== id);
+                saveBooks();
+                refreshAllUI();
+            }
+        }
+
+        // Chuyển đổi nhãn (tag)
+        function toggleTag(id, tag) {
+            const book = books.find(b => b.id === id);
+            if (book) {
+                book[tag] = !book[tag];
+                saveBooks();
+                refreshAllUI(); // Refresh admin list và sliders/catalog
+            }
+        }
+
+        // HÀM MỚI: Chuyển đổi giữa các view (Trang chủ, Danh mục, Đánh giá)
+        function showView(viewName) {
+            if (isAdminMode) {
+                // Thoát chế độ admin trước nếu đang ở đó
+                toggleAdminMode();
+            }
+            
+            currentView = viewName;
+
+            // Ẩn tất cả các view chính
+            document.querySelectorAll('.main-view-content').forEach(el => {
+                el.classList.add('hidden');
+            });
+
+            // Hiển thị view được chọn
+            const targetView = document.getElementById(`${viewName}-view`);
+            if (targetView) {
+                targetView.classList.remove('hidden');
+            }
+            
+            // Cập nhật trạng thái active của nút navigation
+            document.querySelectorAll('.nav-link').forEach(link => {
+                link.classList.remove('font-extrabold', 'text-red-700');
+                link.classList.add('font-medium', 'text-gray-700');
+            });
+            const activeLink = document.querySelector(`.nav-link[data-view="${viewName}"]`);
+            if (activeLink) {
+                 activeLink.classList.add('font-extrabold', 'text-red-700');
+                 activeLink.classList.remove('font-medium', 'text-gray-700');
+            }
+
+            // Đảm bảo dữ liệu catalog được render lại nếu chuyển sang Catalog
+            if (viewName === 'catalog') {
+                renderCatalog();
+            }
+            
+            // Cuộn lên đầu trang
+            window.scrollTo(0, 0);
+        }
+
+        // Chuyển đổi chế độ Admin (Đã cập nhật)
+        function toggleAdminMode() {
+            isAdminMode = !isAdminMode;
+            const adminPanel = document.getElementById('admin-panel');
+            const toggleBtn = document.getElementById('toggle-admin-btn');
+            const mainCatalog = document.getElementById('main-catalog');
+            
+            if (isAdminMode) {
+                adminPanel.classList.remove('hidden');
+                toggleBtn.textContent = 'Thoát Chế Độ Quản Trị';
+                toggleBtn.classList.remove('bg-gray-500');
+                toggleBtn.classList.add('bg-red-600');
+                renderAdminList();
+                // Ẩn nội dung chính khi vào chế độ admin
+                mainCatalog.classList.add('hidden');
+            } else {
+                adminPanel.classList.add('hidden');
+                toggleBtn.textContent = 'Chế Độ Quản Trị';
+                toggleBtn.classList.remove('bg-red-600');
+                toggleBtn.classList.add('bg-gray-500');
+                // Hiển thị lại nội dung chính và view đang hoạt động
+                mainCatalog.classList.remove('hidden');
+                showView(currentView); 
+            }
+            // Xử lý nút mobile (nếu có)
+            const toggleBtnMobile = document.getElementById('toggle-admin-btn-mobile');
+            if (toggleBtnMobile) {
+                toggleBtnMobile.textContent = isAdminMode ? 'Thoát Quản Trị' : 'Chế Độ Quản Trị';
+                toggleBtnMobile.classList.toggle('bg-red-600', isAdminMode);
+                toggleBtnMobile.classList.toggle('bg-gray-500', !isAdminMode);
+            }
+        }
+
+        // --- ĐÁNH GIÁ (RATING) ---
+        
+        // Xử lý khi người dùng đánh giá
+        function handleRating(bookId, stars) {
+            if (ratedBooks[bookId]) {
+                console.warn('Bạn đã đánh giá cuốn sách này rồi!');
+                return;
+            }
+            
+            const book = books.find(b => b.id === bookId);
+            if (book) {
+                // Cập nhật rating mới (Giả lập tính toán trung bình)
+                const totalRating = book.rating * book.ratingCount;
+                book.ratingCount += 1;
+                book.rating = (totalRating + stars) / book.ratingCount;
+                
+                // Gắn cờ đã đánh giá
+                ratedBooks[bookId] = true;
+                
+                saveBooks();
+                saveRatedBooks();
+                console.log(`Cảm ơn bạn đã đánh giá ${stars} sao cho sách "${book.title}"!`);
+                refreshAllUI();
+            }
+        }
+
+        // --- HÀM TỔNG HỢP VÀ KHỞI CHẠY ---
+
+        function refreshAllUI() {
+            renderNewArrivals();
+            renderCatalog();
+            if (isAdminMode) {
+                renderAdminList();
+            }
+        }
+
+        // Khởi tạo ứng dụng khi DOM đã tải xong
+        document.addEventListener('DOMContentLoaded', () => {
+            loadBooks();
+            refreshAllUI();
+            showView('home'); // Thiết lập view mặc định là 'home' khi tải trang
+
+            // Khởi tạo các listeners cho tìm kiếm/lọc
+            document.getElementById('search-input')?.addEventListener('input', renderCatalog);
+            document.getElementById('genre-filter')?.addEventListener('change', renderCatalog);
+
+            // Khởi tạo Listener cho nút Admin (Desktop)
+            document.getElementById('toggle-admin-btn')?.addEventListener('click', toggleAdminMode);
+             // Khởi tạo Listener cho nút Admin (Mobile - đã thêm vào HTML)
+            document.getElementById('toggle-admin-btn-mobile')?.addEventListener('click', toggleAdminMode);
+
+
+            // Khởi tạo Listener cho form Admin
+            document.getElementById('admin-form')?.addEventListener('submit', (e) => {
+                e.preventDefault();
+                saveBook();
+            });
+            document.getElementById('cancel-edit-btn')?.addEventListener('click', resetAdminForm);
+            
+            // Khởi tạo Banner Slider
+            initBannerSlider();
+        });
+        
+        // Logic cho Banner Slider
+        let currentSlide = 0;
+        const slides = [
+            { id: 1, title: 'Khuyến Mãi Mùa Hè', subtitle: 'Giảm giá 30% cho tất cả sách Phát Triển Bản Thân.', color: 'bg-gradient-to-r from-red-500 to-pink-500', img: 'https://placehold.co/1200x400/fecaca/ffffff?text=Banner+KM+1' },
+            { id: 2, title: 'Tìm Hiểu Thế Giới', subtitle: 'Bộ sưu tập sách Khoa Học và Lịch Sử mới nhất.', color: 'bg-gradient-to-r from-blue-500 to-indigo-500', img: 'https://placehold.co/1200x400/bfdbfe/ffffff?text=Banner+KH+2' },
+            { id: 3, title: 'Du Hành Tương Lai', subtitle: 'Đón đọc các tác phẩm Viễn Tưởng được mong chờ nhất.', color: 'bg-gradient-to-r from-green-500 to-teal-500', img: 'https://placehold.co/1200x400/d1fae5/ffffff?text=Banner+VT+3' }
+        ];
+
+        function initBannerSlider() {
+            const slider = document.getElementById('banner-slider');
+            const dotsContainer = document.getElementById('slider-dots');
+            
+            if (!slider || !dotsContainer) return;
+
+            // Render slides
+            slider.innerHTML = slides.map(slide => `
+                <div class="w-full flex-shrink-0 h-80 rounded-2xl p-8 flex items-center justify-center text-white shadow-xl ${slide.color}" style="scroll-snap-align: start; background-image: url('${slide.img}'); background-size: cover; background-position: center; backdrop-filter: brightness(0.7);">
+                    <div class="text-center bg-black bg-opacity-30 p-4 rounded-lg">
+                        <h2 class="text-3xl font-extrabold mb-2">${slide.title}</h2>
+                        <p class="text-xl font-light">${slide.subtitle}</p>
+                    </div>
+                </div>
+            `).join('');
+
+            // Render dots
+            dotsContainer.innerHTML = slides.map((_, index) => 
+                `<button onclick="goToSlide(${index})" class="w-3 h-3 mx-1 rounded-full bg-white transition duration-300 ${index === 0 ? 'opacity-100' : 'opacity-50'}"></button>`
+            ).join('');
+            
+            // Auto slide
+            setInterval(() => {
+                currentSlide = (currentSlide + 1) % slides.length;
+                updateBannerSlider();
+            }, 5000);
+        }
+
+        function updateBannerSlider() {
+            const slider = document.getElementById('banner-slider');
+            const dotsContainer = document.getElementById('slider-dots');
+            if (!slider || !dotsContainer) return;
+            
+            const dots = dotsContainer.children;
+            const slideWidth = slider.clientWidth;
+
+            slider.scrollTo({
+                left: currentSlide * slideWidth,
+                behavior: 'smooth'
+            });
+
+            // Update dots
+            Array.from(dots).forEach((dot, index) => {
+                dot.classList.toggle('opacity-100', index === currentSlide);
+                dot.classList.toggle('opacity-50', index !== currentSlide);
+            });
+        }
+        
+        function goToSlide(index) {
+            currentSlide = index;
+            updateBannerSlider();
+        }
+
+        // Xử lý responsive cho banner khi resize
+        window.addEventListener('resize', updateBannerSlider);
+
+    </script>
+</head>
+<body class="min-h-screen">
+
+    <!-- Header & Navigation -->
+    <header class="bg-white shadow-md sticky top-0 z-50">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4 flex justify-between items-center">
+            <h1 class="text-3xl font-bold text-red-600">Sách Số</h1>
+            
+            <!-- Menu List (Desktop) -->
+            <nav class="hidden md:flex space-x-8">
+                <a href="#" onclick="showView('home')" class="nav-link text-gray-700 hover:text-red-600 font-medium transition duration-150 font-extrabold text-red-700" data-view="home">Trang Chủ</a>
+                <a href="#" onclick="showView('catalog')" class="nav-link text-gray-700 hover:text-red-600 font-medium transition duration-150" data-view="catalog">Danh Mục Sách</a>
+                <a href="#" onclick="showView('reviews')" class="nav-link text-gray-700 hover:text-red-600 font-medium transition duration-150" data-view="reviews">Đánh Giá</a>
+                <button id="toggle-admin-btn" class="admin-btn px-4 py-1 text-sm rounded-full text-white bg-gray-500 hover:bg-red-700 transition">
+                    Chế Độ Quản Trị
+                </button>
+            </nav>
+
+            <!-- Mobile Menu Button (Dùng chung cho cả 3 view) -->
+            <button class="md:hidden p-2 rounded-md text-gray-700 hover:bg-gray-100 transition">
+                 <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h16"></path></svg>
+            </button>
+        </div>
+        <!-- Mobile Admin Button -->
+        <div class="md:hidden text-center pb-2">
+             <button id="toggle-admin-btn-mobile" class="admin-btn px-4 py-1 text-sm rounded-full text-white bg-gray-500 hover:bg-red-700 transition" onclick="toggleAdminMode()">
+                Chế Độ Quản Trị
+            </button>
+        </div>
+    </header>
+
+    <!-- Main Content -->
+    <main class="max-w-7xl mx-auto p-4 sm:p-6 lg:p-8">
+
+        <!-- ADMIN/EDITOR PANEL (Quản lý Catalog) -->
+        <section id="admin-panel" class="hidden my-8 p-6 bg-white rounded-2xl shadow-xl border-t-4 border-red-600">
+            <h2 class="text-3xl font-extrabold text-red-600 mb-6">Quản Lý Catalog Sách</h2>
+
+            <!-- Tab Navigation (Form / List) -->
+            <div class="flex border-b border-gray-200 mb-6">
+                <button onclick="showAdminTab('form')" class="tab-btn px-4 py-2 text-lg font-semibold text-gray-700 hover:text-red-600 transition tab-active" data-tab="form">Thêm/Sửa Sách</button>
+                <button onclick="showAdminTab('list')" class="tab-btn px-4 py-2 text-lg font-semibold text-gray-700 hover:text-red-600 transition" data-tab="list">Danh Sách & Gắn Nhãn</button>
+            </div>
+
+            <!-- Admin Form (Tab 1) -->
+            <div id="admin-form-tab" class="admin-tab" data-tab-content="form">
+                <h3 id="admin-form-title" class="text-2xl font-bold mb-4">Thêm Sách Mới</h3>
+                <form id="admin-form" class="grid grid-cols-1 md:grid-cols-2 gap-6" onsubmit="return false;">
+                    <input type="text" id="book-title" placeholder="Tiêu đề sách" required class="col-span-1 p-3 border border-gray-300 rounded-lg focus:ring-red-500 focus:border-red-500">
+                    <input type="text" id="book-author" placeholder="Tác giả" required class="col-span-1 p-3 border border-gray-300 rounded-lg focus:ring-red-500 focus:border-red-500">
+                    <input type="text" id="book-genre" placeholder="Thể loại (VD: Khoa học, Viễn tưởng)" required class="col-span-1 p-3 border border-gray-300 rounded-lg focus:ring-red-500 focus:border-red-500">
+                    <input type="text" id="book-cover" placeholder="URL ảnh bìa (Không bắt buộc)" class="col-span-1 p-3 border border-gray-300 rounded-lg focus:ring-red-500 focus:border-red-500">
+                    <textarea id="book-description" placeholder="Mô tả sách" required rows="4" class="md:col-span-2 p-3 border border-gray-300 rounded-lg focus:ring-red-500 focus:border-red-500"></textarea>
+                    
+                    <div class="md:col-span-2 flex justify-end space-x-3">
+                        <button type="button" id="cancel-edit-btn" class="hidden px-6 py-3 bg-gray-300 text-gray-800 font-semibold rounded-xl hover:bg-gray-400 transition">Hủy</button>
+                        <button type="submit" id="save-book-btn" class="px-6 py-3 bg-red-600 text-white font-semibold rounded-xl hover:bg-red-700 transition transform hover:scale-105">Thêm Sách</button>
+                    </div>
+                </form>
+            </div>
+
+            <!-- Admin Book List (Tab 2) -->
+            <div id="admin-list-tab" class="admin-tab hidden" data-tab-content="list">
+                <div class="overflow-x-auto bg-gray-50 rounded-lg shadow-inner">
+                    <table class="min-w-full divide-y divide-gray-200">
+                        <thead class="bg-gray-200">
+                            <tr>
+                                <th class="px-4 py-2 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider">ID</th>
+                                <th class="px-4 py-2 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider">Tiêu đề</th>
+                                <th class="px-4 py-2 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider">Tác giả</th>
+                                <th class="px-4 py-2 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider">Nhãn</th>
+                                <th class="px-4 py-2 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider">Hành động</th>
+                            </tr>
+                        </thead>
+                        <tbody id="admin-book-list" class="bg-white divide-y divide-gray-200">
+                            <!-- Dữ liệu sách sẽ được render tại đây -->
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+            
+            <script>
+                // Logic chuyển đổi Tab trong Admin Panel
+                function showAdminTab(tabName) {
+                    document.querySelectorAll('.admin-tab').forEach(tab => {
+                        tab.classList.add('hidden');
+                    });
+                    document.getElementById(`admin-${tabName}-tab`).classList.remove('hidden');
+
+                    document.querySelectorAll('.tab-btn').forEach(btn => {
+                        btn.classList.remove('tab-active');
+                    });
+                    document.querySelector(`.tab-btn[data-tab="${tabName}"]`).classList.add('tab-active');
+                    
+                    if (tabName === 'list') {
+                        renderAdminList(); // Đảm bảo danh sách luôn được cập nhật khi mở tab
+                    }
+                }
+            </script>
+        </section>
+
+        <!-- MAIN CATALOG CONTENT (Chứa 3 view) -->
+        <div id="main-catalog">
+            
+            <!-- HOME VIEW: Banner Slider + Sách mới về -->
+            <div id="home-view" class="main-view-content">
+                
+                <!-- Banner Slider (3 ảnh) -->
+                <section id="home" class="my-8 relative overflow-hidden rounded-2xl shadow-xl">
+                    <div id="banner-slider" class="flex w-full overflow-x-hidden snap-x snap-mandatory">
+                        <!-- Slides được render bởi JS -->
+                    </div>
+                    <!-- Dots Navigation -->
+                    <div id="slider-dots" class="absolute bottom-4 left-0 right-0 flex justify-center p-2">
+                        <!-- Dots được render bởi JS -->
+                    </div>
+                </section>
+
+                <!-- Slider ngang: Sách mới về -->
+                <section class="my-12">
+                    <h2 class="text-3xl font-extrabold mb-6 text-red-600 border-b pb-2">Sách Mới Về</h2>
+                    <div id="new-arrivals-slider" class="flex overflow-x-scroll horizontal-scroll-snap pb-4">
+                        <!-- Cards được render bởi JS -->
+                    </div>
+                </section>
+            </div>
+
+            <!-- CATALOG VIEW: Danh mục Sách -->
+            <section id="catalog-view" class="main-view-content hidden my-12">
+                <h2 class="text-3xl font-extrabold mb-6 text-red-600 border-b pb-2">Danh Mục Sách</h2>
+                
+                <!-- Thanh Lọc & Tìm kiếm -->
+                <div class="flex flex-col sm:flex-row space-y-4 sm:space-y-0 sm:space-x-4 mb-8 bg-white p-4 rounded-xl shadow-inner">
+                    <input type="text" id="search-input" placeholder="Tìm kiếm theo tên sách hoặc tác giả..." class="flex-grow p-3 border border-gray-300 rounded-lg focus:ring-red-500 focus:border-red-500">
+                    <select id="genre-filter" class="p-3 border border-gray-300 rounded-lg focus:ring-red-500 focus:border-red-500 bg-white">
+                        <option value="">Tất cả Thể loại</option>
+                        <!-- Options được cập nhật bởi JS -->
+                    </select>
+                </div>
+
+                <!-- Danh sách Sách -->
+                <div id="catalog-list" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-8">
+                    <!-- Cards sách được render bởi JS -->
+                </div>
+            </section>
+
+            <!-- REVIEWS VIEW: Đánh giá/Review (3 bài giả lập) -->
+            <section id="reviews-view" class="main-view-content hidden my-12">
+                <h2 class="text-3xl font-extrabold mb-6 text-red-600 border-b pb-2">Đánh Giá Từ Độc Giả</h2>
+                <div class="grid grid-cols-1 lg:grid-cols-3 gap-8">
+                    
+                    <!-- Review 1 -->
+                    <div class="p-6 bg-white rounded-xl shadow-lg border-l-4 border-red-500">
+                        <div class="flex items-center space-x-1 mb-3">
+                            <span class="text-xl text-yellow-500">★★★★★</span>
+                        </div>
+                        <p class="text-gray-700 italic mb-4">"Trang web này là nơi lý tưởng để tìm kiếm những cuốn sách mới. Tôi rất thích tính năng Sách Mới Về! Sách 'Hành Trình Sao Băng' thật sự là một kiệt tác."</p>
+                        <div class="font-semibold text-sm text-gray-800">- Độc Giả A (Hà Nội)</div>
+                    </div>
+                    
+                    <!-- Review 2 -->
+                    <div class="p-6 bg-white rounded-xl shadow-lg border-l-4 border-blue-500">
+                        <div class="flex items-center space-x-1 mb-3">
+                            <span class="text-xl text-yellow-500">★★★★☆</span>
+                        </div>
+                        <p class="text-gray-700 italic mb-4">"Giao diện sạch sẽ và dễ sử dụng. Chức năng đánh giá giúp tôi tìm được sách hay nhanh hơn. Mong chờ thêm nhiều sách Triết học!"</p>
+                        <div class="font-semibold text-sm text-gray-800">- Độc Giả B (TP.HCM)</div>
+                    </div>
+                    
+                    <!-- Review 3 -->
+                    <div class="p-6 bg-white rounded-xl shadow-lg border-l-4 border-green-500">
+                        <div class="flex items-center space-x-1 mb-3">
+                            <span class="text-xl text-yellow-500">★★★★★</span>
+                        </div>
+                        <p class="text-gray-700 italic mb-4">"Mặc dù chỉ là catalog, nhưng tôi đã có thể dễ dàng tìm thấy cuốn sách về Lịch sử mà tôi đang cần. Rất tiện lợi và chuyên nghiệp!"</p>
+                        <div class="font-semibold text-sm text-gray-800">- Độc Giả C (Đà Nẵng)</div>
+                    </div>
+
+                </div>
+            </section>
+        </div>
+
+    </main>
+    
+    <!-- Footer -->
+    <footer class="bg-gray-800 text-white mt-12">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 text-center">
+            <p>&copy; 2025 Cửa Hàng Sách Số. Catalog-only.</p>
+            <p class="mt-2 text-sm text-gray-400">Dữ liệu được lưu trữ cục bộ trong trình duyệt.</p>
+        </div>
+    </footer>
+
+</body>
+</html>
